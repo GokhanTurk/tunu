@@ -31,7 +31,9 @@
   tunu kapalıyken de, oturum yeniden açıldığında da çalışır. Makine kapalıyken
   vakti geçen alarm açılışta çalar.
 - **Bildirim:** Kendiliğinden kapanmayan kritik seviye bildirim, alarm sesi ve
-  **5dk ertele** / **Tamam** düğmeleri.
+  **5dk ertele** / **Süre yaz…** / **Tamam** düğmeleri. **Süre yaz…** boş bir
+  kutu açar; `20dk`, `15:30`, `yarın 09:00` gibi herhangi bir zaman (istenirse
+  ardından yeni mesaj) yazılır. Kutu için `kdialog` ya da `zenity` gerekir.
 - **Canlı TUI:** Geri sayımlı liste, yazarken zaman önizlemesi, düzenleme ve
   onaylı silme.
 - **Türkçe ve İngilizce:** Arayüz, bildirimler ve zaman sözdizimi.
@@ -205,7 +207,9 @@ dışarıdan verildiği için birim testleri sisteme dokunmaz.
   while tunu is closed and survive logouts; an alarm missed while the machine
   was off fires at the next boot.
 - **Notifications:** critical urgency (stays until dismissed), alarm sound, and
-  **Snooze 5m** / **OK** actions.
+  **Snooze 5m** / **Custom time…** / **OK** actions. **Custom time…** opens an
+  empty box that takes any time (`20m`, `15:30`, `tomorrow 09:00`), optionally
+  followed by a new message. The box needs `kdialog` or `zenity`.
 - **Live TUI:** countdown list, live preview while typing, in-place editing and
   delete confirmation.
 - **Turkish and English:** interface, notifications and time syntax.

@@ -321,20 +321,102 @@ pub fn cal(id: u32) -> Result<(), String> {
             let _ = s.kill();
             let _ = s.wait();
         }
-        if secim.as_deref() == Some("ertele") {
-            let yeni = Local::now().naive_local() + TimeDelta::minutes(ERTELE_DK);
-            if let Err(e) = ekle(yeni, &a.mesaj) {
-                let _ = Command::new("notify-send")
-                    .args(["-u", "critical", "-a", "tunu"])
-                    .args([t("Erteleme kurulamadı", "Could not snooze"), &e])
-                    .status();
-                sonuc = Err(e);
-            }
+        let kurulum = match secim.as_deref() {
+            Some("ertele") => Some(
+                ekle(
+                    Local::now().naive_local() + TimeDelta::minutes(ERTELE_DK),
+                    &a.mesaj,
+                )
+                .map(|_| ()),
+            ),
+            Some("elle") => sure_sor(&a).map(|g| elle_ertele(&a, g)),
+            _ => None,
+        };
+        if let Some(Err(e)) = kurulum {
+            let _ = Command::new("notify-send")
+                .args(["-u", "critical", "-a", "tunu"])
+                .args([t("Erteleme kurulamadı", "Could not snooze"), &e])
+                .status();
+            sonuc = Err(e);
         }
     }
     sil_varsa(unit_dizini().join(servis_adi(id)))?;
     systemctl(&["daemon-reload"])?;
     sonuc
+}
+
+/// Elle girilen süreyle erteler; mesaj yazılmadıysa eski mesaj kalır.
+/// Kurulan zamanı kısa bir bildirimle doğrular (ör. geçmiş saat yarına kaydıysa).
+fn elle_ertele(a: &Alarm, g: crate::zaman::Ayrisim) -> Result<(), String> {
+    let mesaj = if g.mesaj_verildi {
+        g.mesaj
+    } else {
+        a.mesaj.clone()
+    };
+    let yeni = ekle(g.zaman, &mesaj)?;
+    let simdi = Local::now().naive_local();
+    let mut govde = format!(
+        "#{} · {}",
+        yeni.id,
+        crate::zaman::goster(yeni.zaman, simdi, dil())
+    );
+    if let Some(not) = g.not {
+        govde.push('\n');
+        govde.push_str(&not);
+    }
+    let _ = Command::new("notify-send")
+        .args(["-a", "tunu", "-t", "5000", "-i", &logo_yolu()])
+        .args([t("Ertelendi", "Snoozed"), &govde])
+        .stdin(Stdio::null())
+        .status();
+    Ok(())
+}
+
+/// Kullanılabilir giriş kutusu aracı: önce kdialog, yoksa zenity.
+fn diyalog_araci() -> Option<&'static str> {
+    let path = std::env::var_os("PATH")?;
+    ["kdialog", "zenity"]
+        .into_iter()
+        .find(|arac| std::env::split_paths(&path).any(|d| d.join(arac).is_file()))
+}
+
+/// Erteleme süresini boş bir giriş kutusuyla sorar. Girdi ayrıştırılamazsa
+/// hata metniyle yeniden sorar; iptal edilirse ya da araç yoksa None.
+fn sure_sor(a: &Alarm) -> Option<crate::zaman::Ayrisim> {
+    let arac = diyalog_araci()?;
+    let ornek = t(
+        "Ne zaman? (ör. 20dk, 1s30dk, 15:30, yarın 09:00)\nİsterseniz ardından yeni mesaj yazın.",
+        "When? (e.g. 20m, 1h30m, 15:30, tomorrow 09:00)\nOptionally follow with a new message.",
+    );
+    let mut hata: Option<String> = None;
+    loop {
+        let mut metin = format!("{}\n\n{ornek}", a.mesaj);
+        if let Some(h) = &hata {
+            metin = format!("{metin}\n\n⚠ {h}");
+        }
+        let mut komut = Command::new(arac);
+        if arac == "kdialog" {
+            komut
+                .args(["--title", "tunu", "--icon", &logo_yolu()])
+                .args(["--ok-label", t("Ertele", "Snooze")])
+                .args(["--inputbox", &metin, ""]);
+        } else {
+            komut.args(["--entry", "--title", "tunu", "--text", &metin]);
+        }
+        let cikti = komut
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !cikti.status.success() {
+            return None;
+        }
+        let girdi = String::from_utf8_lossy(&cikti.stdout).trim().to_string();
+        match crate::zaman::ayristir(&girdi, Local::now().naive_local(), dil()) {
+            Ok(g) => return Some(g),
+            Err(e) => hata = Some(e),
+        }
+    }
 }
 
 fn ses_cal() -> Option<std::process::Child> {
@@ -375,9 +457,15 @@ fn bildir(a: &Alarm) -> Option<String> {
         format!("ertele=Snooze {ERTELE_DK}m")
     );
     let tamam = format!("tamam={}", t("Tamam", "OK"));
+    let elle = format!("elle={}", t("Süre yaz…", "Custom time…"));
+    let mut eylemler = vec!["-A", &ertele];
+    if diyalog_araci().is_some() {
+        eylemler.extend(["-A", &elle]);
+    }
+    eylemler.extend(["-A", &tamam]);
     let cikti = Command::new("notify-send")
         .args(["-u", "critical", "-a", "tunu", "-i", &logo_yolu()])
-        .args(["-A", &ertele, "-A", &tamam])
+        .args(eylemler)
         .arg(&a.mesaj)
         .arg(govde)
         .stdin(Stdio::null())
